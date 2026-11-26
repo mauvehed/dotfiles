@@ -20,8 +20,16 @@ try:
 except Exception as e:
     out["alerts"] = {"error": str(e)}
 try:
-    p = R + "/pwn-watch/state.json"
-    out["cve"] = {"incidents": len(json.load(open(p)).get("incidents", {})), "mtime": os.path.getmtime(p)}
+    d = json.load(open(R + "/cve/latest.json"))
+    live = [c for c in d.get("candidates", []) if c.get("ranked") and not c.get("accepted")]
+    out["cve"] = {
+        "generated": d.get("generated"), "partial": d.get("partial"),
+        "ranked": len(live), "candidates": d.get("counts", {}).get("candidates"),
+        "kev": sum(1 for c in live if c.get("kev")),
+        "new": sum(1 for c in live if c.get("is_new")),
+        "bad_sources": [k + " " + str(v.get("status")) for k, v in d.get("sources", {}).items()
+                        if isinstance(v, dict) and v.get("status") != "ok"],
+    }
 except Exception as e:
     out["cve"] = {"error": str(e)}
 try:

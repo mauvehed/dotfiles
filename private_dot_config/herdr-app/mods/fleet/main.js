@@ -201,13 +201,20 @@ export default class Fleet extends View {
       .child(div().flex_none().text_size(11).text_color(t.accent).child(this.restoring ? "resuming…" : "resume")));
     // CVEs
     const c = d.cve ?? {};
-    if (c.error) root = root.child(div().px(14).py(4).text_size(11).text_color(t.ansi1).child(`pwn-watch: ${c.error}`));
-    else root = root.child(this.summary(t, "fleet-cve", {
-      count: c.incidents ?? 0, color: t.muted, tab: "cve",
-      label: "incidents tracked by pwn-watch",
-      detail: `state updated ${ago((c.mtime ?? 0) * 1000)}`,
-      onClick: () => this.open("cve", ["claude"], "/cve"),
-    }));
+    if (c.error) root = root.child(div().px(14).py(4).text_size(11).text_color(t.ansi1).child(`cve corpus: ${c.error}`));
+    else {
+      const bad = c.bad_sources ?? [];
+      const made = c.generated ? ago(Date.parse(c.generated)) : "unknown time";
+      const parts = [];
+      if (c.kev) parts.push(`${c.kev} known exploited`);
+      if (c.new) parts.push(`${c.new} new`);
+      root = root.child(this.summary(t, "fleet-cve", {
+        count: c.ranked ?? 0, color: bad.length ? t.ansi1 : c.kev > 0 ? t.blocked : c.ranked > 0 ? t.muted : t.done, tab: "cve",
+        label: `to triage of ${c.candidates ?? 0} advisories${c.partial ? " (partial)" : ""}`,
+        detail: bad.length ? `source problem: ${bad.join(", ")}` : `${parts.length ? parts.join(" · ") + " · " : ""}${made}`,
+        onClick: () => this.open("cve", ["claude"], "/cve"),
+      }));
+    }
 
     // Run: the hc templates on the machine, as chips. The box above them is the task.
     const tpls = d.templates ?? [];
