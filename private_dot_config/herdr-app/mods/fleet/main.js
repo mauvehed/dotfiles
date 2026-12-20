@@ -215,6 +215,33 @@ export default class Fleet extends View {
         onClick: () => this.open("cve", ["claude"], "/cve"),
       }));
     }
+    // Versions
+    const v = d.version ?? {};
+    if (v.error) root = root.child(div().px(14).py(4).text_size(11).text_color(t.ansi1).child(`version ledger: ${v.error}`));
+    else {
+      const bad = v.bad_sources ?? [], p = v.parts ?? {};
+      const made = v.generated ? ago(Date.parse(v.generated)) : "unknown time";
+      const parts = [];
+      if (p.autoupdate_broken) parts.push("auto-update run broken");
+      if (p.renovate_down) parts.push("renovate not running");
+      if (p.prs) parts.push(`${p.prs} PR${p.prs === 1 ? "" : "s"}`);
+      if (p.unattended) parts.push(`${p.unattended} unattended`);
+      if (p.audit) parts.push(`${p.audit} audit`);
+      if (p.dashboards) parts.push(`${p.dashboards} dashboard`);
+      if (p.failed_deploys) parts.push(`${p.failed_deploys} failed deploy${p.failed_deploys === 1 ? "" : "s"}`);
+      if (p.unparsed) parts.push(`${p.unparsed} unparsed`);
+      if (p.updater_jobs) parts.push(`${p.updater_jobs} updater job${p.updater_jobs === 1 ? "" : "s"}`);
+      if (p.renovate_failures) parts.push("renovate failures this week");
+      const rb = v.reboots ?? [];
+      if (rb.length) parts.push(`${rb.length} reboot${rb.length === 1 ? "" : "s"} pending`);
+      const urgent = p.autoupdate_broken || p.renovate_down;
+      root = root.child(this.summary(t, "fleet-version", {
+        count: v.waiting ?? 0, color: bad.length || urgent ? t.ansi1 : v.waiting > 0 ? t.blocked : t.done, tab: "version",
+        label: `version updates waiting · ${v.landed ?? 0} landed in ${Math.round((v.window_hours ?? 0) / 24)}d${v.partial ? " (partial)" : ""}`,
+        detail: bad.length ? `source problem: ${bad.join(", ")}` : `${parts.length ? parts.join(" · ") + " · " : ""}${made}`,
+        onClick: () => this.open("version", ["claude"], "/version"),
+      }));
+    }
 
     // Run: the hc templates on the machine, as chips. The box above them is the task.
     const tpls = d.templates ?? [];

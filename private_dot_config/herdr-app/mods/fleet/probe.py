@@ -32,6 +32,61 @@ try:
     }
 except Exception as e:
     out["cve"] = {"error": str(e)}
+# Version ledger: a rough count of bucket A ("waiting on Nate") from the /version skill.
+try:
+    d = json.load(open(R + "/version-ledger/latest.json"))
+    runs = d.get("auto_update_runs", {}) or {}
+    nightly = sorted((r for r in runs.get("runs") or [] if r.get("operator") == "000000000000000000000002"
+                      and r.get("status") == "Complete"), key=lambda r: r.get("when") or "")
+    last = nightly[-1] if nightly else {}
+    live = d.get("renovate_liveness", {}) or {}
+    lr = (live.get("last_run") or {}).get("status")
+    dashes = d.get("renovate_dashboards", []) or []
+    dead = {x.get("repo") for x in dashes if x.get("deployed") is False}
+    dash = [x for x in dashes if x.get("deployed") and x.get("orphaned") is not True
+            and (x.get("errored") or x.get("config_migration") or x.get("problems"))]
+    latest = {}
+    for x in sorted((d.get("landed") or []) + (d.get("noop_deploys") or []), key=lambda x: x.get("when") or ""):
+        latest[x.get("stack")] = x
+    jobs, reboots = 0, []
+    for j in d.get("self_updaters", []) or []:
+        rs = sorted(j.get("runs") or [], key=lambda r: r.get("when") or "")
+        r = rs[-1] if rs else {}
+        hosts = r.get("hosts") if isinstance(r.get("hosts"), dict) else {}
+        reboots += [h for h, v in hosts.items() if isinstance(v, dict) and v.get("reboot_pending")]
+        if (j.get("missing") or r.get("code") or r.get("failures") or (r.get("failed_tasks") or 0) > 0 or r.get("log_error")
+                or any(isinstance(v, dict) and (v.get("unreachable") or v.get("upgrade") in ("error", "no result")
+                       or v.get("held_unchecked") or v.get("held_pending")) for v in hosts.values())):
+            jobs += 1
+    parts = {
+        "prs": sum(1 for p in d.get("renovate_prs", []) or [] if p.get("repo") not in dead),
+        "unattended": sum(1 for u in d.get("update_available", []) or [] if not u.get("auto_update")),
+        "audit": len((d.get("major_audit") or {}).get("findings") or []),
+        "dashboards": len(dash),
+        "failed_deploys": sum(1 for x in latest.values() if x.get("success") is False),
+        "unparsed": len({x.get("stack") for x in d.get("landed", []) or [] if x.get("recreate_unparsed")}),
+        "updater_jobs": jobs,
+        "renovate_down": int(bool(live.get("stale") or live.get("stuck") or lr in ("failure", "cancelled", "skipped"))),
+        "renovate_failures": int(bool(live.get("failures_7d")) and lr == "success"),
+        "autoupdate_broken": int(bool(runs.get("missing") or last.get("error") or last.get("failing_final_pass")
+                                      or last.get("success") is False)),
+    }
+    audit = d.get("major_audit") or {}
+    bad = [k + " " + str(v.get("status")) for k, v in d.get("sources", {}).items()
+           if isinstance(v, dict) and v.get("status") != "ok"]
+    if audit.get("stale"):
+        bad.append("major-audit stale")
+    if audit.get("partial"):
+        bad.append("major-audit partial")
+    out["version"] = {
+        "generated": d.get("generated"), "partial": d.get("partial"),
+        "waiting": sum(parts.values()), "parts": parts, "reboots": sorted(reboots),
+        "landed": sum(1 for x in d.get("landed", []) if x.get("success")),
+        "window_hours": d.get("window_hours"),
+        "bad_sources": bad,
+    }
+except Exception as e:
+    out["version"] = {"error": str(e)}
 try:
     sessions = json.load(open(R + "/.state/campaign-sessions.json"))
 except Exception:
