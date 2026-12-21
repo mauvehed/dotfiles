@@ -222,7 +222,10 @@ export default class Fleet extends View {
       const bad = v.bad_sources ?? [], p = v.parts ?? {};
       const made = v.generated ? ago(Date.parse(v.generated)) : "unknown time";
       const parts = [];
+      if (v.run_in_progress) parts.push(`auto-update running${v.pending_retry ? ` (${v.pending_retry} pending retry)` : ""}`);
       if (p.autoupdate_broken) parts.push("auto-update run broken");
+      if (p.autoupdate_unfinished) parts.push("auto-update run unfinished after 7h");
+      if (v.stale_midrun) parts.push("ledger taken mid-run, rerun /version");
       if (p.renovate_down) parts.push("renovate not running");
       if (p.prs) parts.push(`${p.prs} PR${p.prs === 1 ? "" : "s"}`);
       if (p.unattended) parts.push(`${p.unattended} unattended`);
@@ -234,9 +237,9 @@ export default class Fleet extends View {
       if (p.renovate_failures) parts.push("renovate failures this week");
       const rb = v.reboots ?? [];
       if (rb.length) parts.push(`${rb.length} reboot${rb.length === 1 ? "" : "s"} pending`);
-      const urgent = p.autoupdate_broken || p.renovate_down;
+      const urgent = p.autoupdate_broken || p.autoupdate_unfinished || p.renovate_down;
       root = root.child(this.summary(t, "fleet-version", {
-        count: v.waiting ?? 0, color: bad.length || urgent ? t.ansi1 : v.waiting > 0 ? t.blocked : t.done, tab: "version",
+        count: v.waiting ?? 0, color: bad.length || urgent ? t.ansi1 : v.waiting > 0 || v.pending_retry || v.stale_midrun ? t.blocked : t.done, tab: "version",
         label: `version updates waiting · ${v.landed ?? 0} landed in ${Math.round((v.window_hours ?? 0) / 24)}d${v.partial ? " (partial)" : ""}`,
         detail: bad.length ? `source problem: ${bad.join(", ")}` : `${parts.length ? parts.join(" · ") + " · " : ""}${made}`,
         onClick: () => this.open("version", ["claude"], "/version"),

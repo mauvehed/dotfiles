@@ -3,6 +3,7 @@
 # where <root> is the orchestration repo (it holds papaclaude/ and scripts/).
 # Prints one JSON object; changes nothing.
 import json, os, glob, subprocess, re, sys
+from datetime import datetime, timedelta, timezone
 ROOT = (sys.argv[1] if len(sys.argv) > 1 else os.getcwd()).rstrip("/")
 R = ROOT + "/papaclaude"
 out = {}
@@ -36,18 +37,45 @@ except Exception as e:
 try:
     d = json.load(open(R + "/version-ledger/latest.json"))
     runs = d.get("auto_update_runs", {}) or {}
-    nightly = sorted((r for r in runs.get("runs") or [] if r.get("operator") == "000000000000000000000002"
-                      and r.get("status") == "Complete"), key=lambda r: r.get("when") or "")
+    allruns = sorted(runs.get("runs") or [], key=lambda r: r.get("when") or "")
+    done = [r for r in allruns if r.get("status") == "Complete"]
+    nightly = [r for r in done if r.get("operator") == "000000000000000000000002"] or done
     last = nightly[-1] if nightly else {}
+    # Deploys from a run still in progress may yet be retried by a later pass. The Action
+    # stops retrying at its 6 h deadline, so a run unfinished 7 h after its start is dead.
+    # Judged at the ledger's own time; a ledger taken mid-run that has since passed 7 h is
+    # merely out of date, so its failures count again and the row asks for a rerun.
+    cutoff, unfinished, stale_midrun = None, False, False
+    if allruns and allruns[-1].get("status") != "Complete":
+        try:
+            start = datetime.fromisoformat(allruns[-1].get("when"))
+            now = datetime.now(timezone.utc)
+            try:
+                snap = datetime.fromisoformat(d.get("generated"))
+            except Exception:
+                snap = now
+            if snap - start >= timedelta(hours=7):
+                unfinished = True
+            elif now - start < timedelta(hours=7):
+                cutoff = allruns[-1].get("when")
+            else:
+                stale_midrun = True
+        except Exception:
+            unfinished = True
     live = d.get("renovate_liveness", {}) or {}
     lr = (live.get("last_run") or {}).get("status")
     dashes = d.get("renovate_dashboards", []) or []
     dead = {x.get("repo") for x in dashes if x.get("deployed") is False}
     dash = [x for x in dashes if x.get("deployed") and x.get("orphaned") is not True
             and (x.get("errored") or x.get("config_migration") or x.get("problems"))]
-    latest = {}
+    latest, retry = {}, {}
     for x in sorted((d.get("landed") or []) + (d.get("noop_deploys") or []), key=lambda x: x.get("when") or ""):
+        if (cutoff and x.get("success") is False and (x.get("when") or "") >= cutoff
+                and x.get("via") == "auto-update"):
+            retry[x.get("stack")] = x
+            continue
         latest[x.get("stack")] = x
+        retry.pop(x.get("stack"), None)
     jobs, reboots = 0, []
     for j in d.get("self_updaters", []) or []:
         rs = sorted(j.get("runs") or [], key=lambda r: r.get("when") or "")
@@ -60,7 +88,7 @@ try:
             jobs += 1
     parts = {
         "prs": sum(1 for p in d.get("renovate_prs", []) or [] if p.get("repo") not in dead),
-        "unattended": sum(1 for u in d.get("update_available", []) or [] if not u.get("auto_update")),
+        "unattended": len({u.get("stack") for u in d.get("update_available", []) or [] if not u.get("auto_update")}),
         "audit": len((d.get("major_audit") or {}).get("findings") or []),
         "dashboards": len(dash),
         "failed_deploys": sum(1 for x in latest.values() if x.get("success") is False),
@@ -70,6 +98,7 @@ try:
         "renovate_failures": int(bool(live.get("failures_7d")) and lr == "success"),
         "autoupdate_broken": int(bool(runs.get("missing") or last.get("error") or last.get("failing_final_pass")
                                       or last.get("success") is False)),
+        "autoupdate_unfinished": int(unfinished),
     }
     audit = d.get("major_audit") or {}
     bad = [k + " " + str(v.get("status")) for k, v in d.get("sources", {}).items()
@@ -81,6 +110,7 @@ try:
     out["version"] = {
         "generated": d.get("generated"), "partial": d.get("partial"),
         "waiting": sum(parts.values()), "parts": parts, "reboots": sorted(reboots),
+        "run_in_progress": cutoff, "pending_retry": len(retry), "stale_midrun": stale_midrun,
         "landed": sum(1 for x in d.get("landed", []) if x.get("success")),
         "window_hours": d.get("window_hours"),
         "bad_sources": bad,
