@@ -99,6 +99,10 @@ try:
         "autoupdate_broken": int(bool(runs.get("missing") or last.get("error") or last.get("failing_final_pass")
                                       or last.get("success") is False)),
         "autoupdate_unfinished": int(unfinished),
+        # /version bucket A, manual_bumps: one per project, as the skill reports them.
+        "manual_bumps": len({x.get("project") for x in ((d.get("manual_bumps") or {}).get("instances") or [])
+                             if x.get("state") in ("behind", "stalled", "unknown")}
+                            | {x.get("project") for x in ((d.get("manual_bumps") or {}).get("findings") or [])}),
     }
     audit = d.get("major_audit") or {}
     bad = [k + " " + str(v.get("status")) for k, v in d.get("sources", {}).items()

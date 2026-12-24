@@ -235,6 +235,7 @@ export default class Fleet extends View {
       if (p.unparsed) parts.push(`${p.unparsed} unparsed`);
       if (p.updater_jobs) parts.push(`${p.updater_jobs} updater job${p.updater_jobs === 1 ? "" : "s"}`);
       if (p.renovate_failures) parts.push("renovate failures this week");
+      if (p.manual_bumps) parts.push(`${p.manual_bumps} manual bump${p.manual_bumps === 1 ? "" : "s"}`);
       const rb = v.reboots ?? [];
       if (rb.length) parts.push(`${rb.length} reboot${rb.length === 1 ? "" : "s"} pending`);
       const urgent = p.autoupdate_broken || p.autoupdate_unfinished || p.renovate_down;
